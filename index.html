@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFC Kart</title>
+<style>
+:root{color-scheme:light dark}
+body{font:17px/1.5 system-ui,sans-serif;max-width:420px;margin:auto;padding:20px}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:8px;border:1px solid #8886}
+button{background:#4b35d6;color:#fff;border:0}
+#card{border:4px solid #0b7a53;border-radius:18px;padding:20px}
+#card h1{margin:0}
+#link{word-break:break-all}
+</style>
+<section id="card" hidden><p>Etiketteki bilgiler</p><h1 id="vAd"></h1><p id="vBilet"></p><p id="vBakiye"></p></section>
+<section id="form">
+<h1>Etiket hazırla</h1>
+<input id="ad" placeholder="Ad Soyad" maxlength="30">
+<input id="bilet" placeholder="Bilet türü (ör. VIP)" maxlength="15">
+<input id="bakiye" placeholder="Bakiye (TL)" type="number">
+<button id="make">1. Bağlantı oluştur</button>
+<p id="link"></p>
+<button id="copy">Bağlantıyı kopyala</button>
+<button id="write">2. Etikete yaz (Android Chrome)</button>
+<p id="msg" aria-live="polite"></p>
+</section>
+<script>
+const $=id=>document.getElementById(id);
+let url='';
+function show(){
+  const q=new URLSearchParams(location.hash.slice(1));
+  const has=q.has('a');
+  $('card').hidden=!has; $('form').hidden=has;
+  if(has){$('vAd').textContent=q.get('a');$('vBilet').textContent='Bilet: '+q.get('b');$('vBakiye').textContent='Bakiye: '+q.get('k')+' TL'}
+}
+function make(){
+  if(location.protocol!=='https:'){$('msg').textContent='Önce bu dosyayı bir https sitesine yükleyin.';return false}
+  url=location.origin+location.pathname+'#'+new URLSearchParams({a:$('ad').value,b:$('bilet').value,k:$('bakiye').value});
+  $('link').textContent=url;
+  $('msg').textContent=url.length+' karakter'+(url.length>130?'. Küçük etikete (NTAG213) sığmayabilir.':'');
+  return true;
+}
+$('make').onclick=make;
+$('copy').onclick=async()=>{if(!make())return;try{await navigator.clipboard.writeText(url);$('msg').textContent='Kopyalandı.'}catch{$('msg').textContent='Kopyalanamadı, bağlantıya basılı tutup kopyalayın.'}};
+$('write').onclick=async()=>{
+  if(!make())return;
+  if(!('NDEFReader' in window)){$('msg').textContent='Bu tarayıcı yazamıyor. Bağlantıyı NFC Tools uygulamasıyla yazın.';return}
+  try{$('msg').textContent='Etiketi telefonun arkasına tutun…';
+    await new NDEFReader().write({records:[{recordType:'url',data:url}]});
+    $('msg').textContent='Etikete yazıldı.'}
+  catch(e){$('msg').textContent='Yazılamadı: '+e.message}
+};
+onhashchange=show; show();
+</script>
+</html>
