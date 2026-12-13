@@ -6,63 +6,50 @@
 body{font:17px/1.5 system-ui,sans-serif;max-width:420px;margin:auto;padding:20px}
 input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:8px;border:1px solid #8886}
 button{background:#4b35d6;color:#fff;border:0}
-#card{border:4px solid #0b7a53;border-radius:18px;padding:20px}
-#card h1{margin:0}
-#link{word-break:break-all}
+#card{border:4px solid #0b7a53;border-radius:18px;padding:0 20px;margin:12px 0}
 </style>
-<section id="card" hidden><p>Etiketteki bilgiler</p><h1 id="vAd"></h1><p id="vBilet"></p><p id="vBakiye"></p></section>
-<section id="form">
-<h1>Etiket hazırla</h1>
-<input id="ad" placeholder="Ad Soyad" maxlength="30">
-<input id="bilet" placeholder="Bilet türü (ör. VIP)" maxlength="15">
+<h1>NFC Kart</h1>
+<input id="ad" placeholder="Ad Soyad">
+<input id="bilet" placeholder="Bilet türü (ör. VIP)">
 <input id="bakiye" placeholder="Bakiye (TL)" type="number">
-<button id="make">1. Bağlantı oluştur</button>
-<p id="link"></p>
-<button id="copy">Bağlantıyı kopyala</button>
-<button id="write">2. Etikete yaz (Android Chrome)</button>
-<button id="check">Etiketi kontrol et</button>
+<button id="save">1. Kartı kaydet</button>
+<button id="read">2. Kartı okut</button>
 <p id="msg" aria-live="polite"></p>
-</section>
+<section id="card" hidden><h2 id="vAd"></h2><p id="vBilet"></p><p id="vBakiye"></p><p id="vId"></p></section>
 <script>
-const $=id=>document.getElementById(id);
-let url='';
-function show(){
-  const q=new URLSearchParams(location.hash.slice(1));
-  const has=q.has('a');
-  $('card').hidden=!has; $('form').hidden=has;
-  if(has){$('vAd').textContent=q.get('a');$('vBilet').textContent='Bilet: '+q.get('b');$('vBakiye').textContent='Bakiye: '+q.get('k')+' TL'}
-}
-function make(){
-  if(location.protocol!=='https:'){$('msg').textContent='Önce bu dosyayı bir https sitesine yükleyin.';return false}
-  url=location.origin+location.pathname+'#'+new URLSearchParams({a:$('ad').value,b:$('bilet').value,k:$('bakiye').value});
-  $('link').textContent=url;
-  $('msg').textContent=url.length+' karakter'+(url.length>130?'. Küçük etikete (NTAG213) sığmayabilir.':'');
-  return true;
-}
-$('make').onclick=make;
-$('copy').onclick=async()=>{if(!make())return;try{await navigator.clipboard.writeText(url);$('msg').textContent='Kopyalandı.'}catch{$('msg').textContent='Kopyalanamadı, bağlantıya basılı tutup kopyalayın.'}};
-$('write').onclick=async()=>{
-  if(!make())return;
-  if(!('NDEFReader' in window)){$('msg').textContent='Bu tarayıcı yazamıyor. Bağlantıyı NFC Tools uygulamasıyla yazın.';return}
-  $('write').disabled=true;
-  try{$('msg').textContent='Etiketi telefonun arkasına tutun…';
-    await new NDEFReader().write({records:[{recordType:'url',data:url}]});
-    $('msg').textContent='Etikete yazıldı.'}
-  catch(e){$('msg').textContent='Yazılamadı: '+e.message}
-  $('write').disabled=false;
-};
-$('check').onclick=async()=>{
-  const say=t=>$('msg').textContent=t;
-  if(!('NDEFReader' in window))return say('Bu tarayıcı etiket okuyamıyor. Android Chrome kullanın.');
-  const stop=new AbortController();
+const $=id=>document.getElementById(id), say=t=>$('msg').textContent=t;
+let mode='read', reader=null;
+function handle(e){
+  const id=e.serialNumber;
+  if(!id)return say('Kartın kimlik numarası alınamadı.');
   try{
-    const r=new NDEFReader();
-    r.onreadingerror=()=>{say('Etiket okunamadı. Türü uygun olmayabilir; NTAG213, 215 veya 216 deneyin.');stop.abort()};
-    r.onreading=e=>{const d=e.message.records[0]?.data;say(d?'Etikette yazılı: '+new TextDecoder().decode(d):'Etiket uygun ama boş. Şimdi "Etikete yaz"a basın.');stop.abort()};
-    await r.scan({signal:stop.signal});
-    say('Etiketi telefonun arkasına tutun…');
-  }catch(e){say('Okunamadı: '+e.message)}
-};
-onhashchange=show; show();
+    if(mode==='save'){
+      localStorage.setItem('kart:'+id,JSON.stringify({a:$('ad').value,b:$('bilet').value,k:$('bakiye').value}));
+      mode='read';
+      return say('Kaydedildi. Şimdi "Kartı okut"a basıp tekrar okutun.');
+    }
+    const d=JSON.parse(localStorage.getItem('kart:'+id));
+    $('card').hidden=!d;
+    if(!d)return say('Bu kart kayıtlı değil. Kimlik: '+id);
+    $('vAd').textContent=d.a; $('vBilet').textContent='Bilet: '+d.b;
+    $('vBakiye').textContent='Bakiye: '+d.k+' TL'; $('vId').textContent='Kart: '+id;
+    say('Kart tanındı.');
+  }catch(err){say('Kayıt hatası: '+err.message)}
+}
+async function start(m){
+  mode=m; $('card').hidden=true;
+  if(m==='save'&&!$('ad').value)return say('Önce ad yazın.');
+  if(!('NDEFReader' in window))return say('Android Chrome ile açın.');
+  say('Kartı telefonun arkasına tutun…');
+  if(reader)return;
+  try{
+    reader=new NDEFReader();
+    reader.onreading=handle;
+    reader.onreadingerror=()=>say('Telefon kartı gördü ama okuyamadı.');
+    await reader.scan();
+  }catch(err){reader=null;say('Açılamadı: '+err.message)}
+}
+$('save').onclick=()=>start('save');
+$('read').onclick=()=>start('read');
 </script>
 </html>
