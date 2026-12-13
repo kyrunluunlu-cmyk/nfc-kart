@@ -20,6 +20,7 @@ button{background:#4b35d6;color:#fff;border:0}
 <p id="link"></p>
 <button id="copy">Bağlantıyı kopyala</button>
 <button id="write">2. Etikete yaz (Android Chrome)</button>
+<button id="check">Etiketi kontrol et</button>
 <p id="msg" aria-live="polite"></p>
 </section>
 <script>
@@ -43,10 +44,24 @@ $('copy').onclick=async()=>{if(!make())return;try{await navigator.clipboard.writ
 $('write').onclick=async()=>{
   if(!make())return;
   if(!('NDEFReader' in window)){$('msg').textContent='Bu tarayıcı yazamıyor. Bağlantıyı NFC Tools uygulamasıyla yazın.';return}
+  $('write').disabled=true;
   try{$('msg').textContent='Etiketi telefonun arkasına tutun…';
     await new NDEFReader().write({records:[{recordType:'url',data:url}]});
     $('msg').textContent='Etikete yazıldı.'}
   catch(e){$('msg').textContent='Yazılamadı: '+e.message}
+  $('write').disabled=false;
+};
+$('check').onclick=async()=>{
+  const say=t=>$('msg').textContent=t;
+  if(!('NDEFReader' in window))return say('Bu tarayıcı etiket okuyamıyor. Android Chrome kullanın.');
+  const stop=new AbortController();
+  try{
+    const r=new NDEFReader();
+    r.onreadingerror=()=>{say('Etiket okunamadı. Türü uygun olmayabilir; NTAG213, 215 veya 216 deneyin.');stop.abort()};
+    r.onreading=e=>{const d=e.message.records[0]?.data;say(d?'Etikette yazılı: '+new TextDecoder().decode(d):'Etiket uygun ama boş. Şimdi "Etikete yaz"a basın.');stop.abort()};
+    await r.scan({signal:stop.signal});
+    say('Etiketi telefonun arkasına tutun…');
+  }catch(e){say('Okunamadı: '+e.message)}
 };
 onhashchange=show; show();
 </script>
